@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-notification
+  namespace: default
+data:
+  notification.toml: |
+    [notification.gocdk_pub_sub]
+    enabled = true
+    topic_url = "rabbit://seaweed-events"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: seaweedfs
+  template:
+    metadata:
+      labels:
+        app: seaweedfs
+    spec:
+      containers:
+      - name: seaweedfs
+        image: chrislusf/seaweedfs:4.55_full
+        args:
+          - server
+          - -dir=/data
+          - -master.volumeSizeLimitMB=64
+          - -filer
+          - -s3
+        env:
+        - name: RABBIT_SERVER_URL
+          value: amqp://admin:admin123@rabbitmq.default.svc.cluster.local:5672/
+        ports:
+        - containerPort: 9333
+        - containerPort: 8888
+        - containerPort: 8333
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: notification-config
+          mountPath: /etc/seaweedfs/notification.toml
+          subPath: notification.toml
+      volumes:
+      - name: data
+        emptyDir: {}
+      - name: notification-config
+        configMap:
+          name: seaweedfs-notification
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+  namespace: default
+spec:
+  selector:
+    app: seaweedfs
+  ports:
+  - name: master
+    port: 9333
+  - name: filer
+    port: 8888
+  - name: s3
+    port: 8333
